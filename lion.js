@@ -1,7 +1,10 @@
 // 한양 GO — 사자 캐릭터
-// 1) 기본: three.js 도형으로 만든 오리지널 3D 사자 (등급별 색)
-// 2) 저장소에 mascot.png(공식 마스코트, 배경 투명)를 올리면 자동으로 그 이미지를 사용
+// 한양대 공식 캐릭터 하이리온 이미지(mascot.js)를 사용하고,
+// 이미지를 못 불러오면 three.js 도형으로 만든 3D 사자로 대체
 import * as THREE from 'three';
+import MASCOT_URL from './mascot.js';
+
+export const mascotUrl = MASCOT_URL;
 
 export const RARITY = {
   normal:    { label: '일반', points: 1,  catchRate: 0.55, flee: 0.10, fur: 0xf2b544, mane: 0xb5652a, color: '#f2b544' },
@@ -13,10 +16,16 @@ let mascotTex;                       // undefined = 아직 확인 전, null = �
 export async function loadMascot() {
   if (mascotTex !== undefined) return mascotTex;
   try {
-    const res = await fetch('mascot.png', { method: 'HEAD' });
-    if (!res.ok || !(res.headers.get('content-type') || '').includes('image')) throw 0;
-    mascotTex = await new THREE.TextureLoader().loadAsync('mascot.png');
+    mascotTex = await new THREE.TextureLoader().loadAsync(MASCOT_URL);
     mascotTex.colorSpace = THREE.SRGBColorSpace;
+    // 지도 아이콘·알림 그림도 하이리온으로 교체
+    const fix = () => {
+      document.querySelectorAll('img[src="mascot.png"], #alert img').forEach((i) => {
+        if (i.getAttribute('src') !== MASCOT_URL) i.setAttribute('src', MASCOT_URL);
+      });
+    };
+    new MutationObserver(fix).observe(document.body, { childList: true, subtree: true });
+    fix();
   } catch { mascotTex = null; }
   return mascotTex;
 }
@@ -24,7 +33,7 @@ export const hasMascotImage = () => !!mascotTex;
 
 export function makeLion(rarity = 'normal') {
   const r = RARITY[rarity] || RARITY.normal;
-  if (mascotTex) return makeMascotSprite(r);
+  if (mascotTex) return makeMascotSprite(r, rarity);
 
   const g = new THREE.Group();
   const mat = (c, rough = 0.7, emissive = 0) =>
@@ -69,14 +78,22 @@ export function makeLion(rarity = 'normal') {
   return g;
 }
 
-function makeMascotSprite(r) {
+function makeMascotSprite(r, rarity) {
   const g = new THREE.Group();
   const img = mascotTex.image, aspect = img.width / img.height, h = 1.6;
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(h * aspect, h),
     new THREE.MeshBasicMaterial({ map: mascotTex, transparent: true, alphaTest: 0.05 }));
   plane.position.y = h / 2;
   g.add(plane, makeShadow());
-  g.userData = { sprite: plane, height: h, tint: r.color };
+  if (rarity !== 'normal') {          // 희귀·전설은 뒤에 등급 색 빛을 깔아 구분
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(h * 0.62, 48),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(r.color), transparent: true,
+        opacity: rarity === 'legendary' ? 0.55 : 0.4, depthWrite: false }));
+    glow.position.set(0, h / 2, -0.05);
+    g.add(glow);
+    g.userData.glow = glow;
+  }
+  g.userData = { ...g.userData, sprite: plane, height: h, tint: r.color };
   return g;
 }
 
@@ -97,5 +114,7 @@ export function animateLion(lion, t) {
     u.tail.rotation.z = Math.sin(t * 4) * 0.4;
   } else if (u.sprite) {
     u.sprite.rotation.z = Math.sin(t * 1.6) * 0.05;
+    u.sprite.position.y = u.height / 2 + Math.abs(Math.sin(t * 2.2)) * 0.06;   // 통통 튀기
+    if (u.glow) u.glow.scale.setScalar(1 + Math.sin(t * 3) * 0.06);
   }
 }

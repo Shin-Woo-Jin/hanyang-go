@@ -6,7 +6,20 @@ import { makeLion, animateLion, RARITY } from './lion.js';
 
 const $ = (id) => document.getElementById(id);
 const BALLS = 6;
-const LION_Z = -3.4, GROUND_Y = -1.15, BALL_REST = new THREE.Vector3(0, -0.52, -1.2);
+const LION_Z = -3.4, GROUND_Y = -1.15, BALL_REST = new THREE.Vector3(0, -0.56, -1.3); // 공 위치(카메라 기준)
+
+// ---- 자이로: 휴대폰 방향대로 카메라를 돌려 사자가 실제 공간에 고정돼 보이게 ----
+const gyro = { on: false, a0: null, q: new THREE.Quaternion() };
+const _e = new THREE.Euler(), _q0 = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
+const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+function onOrient(ev) {
+  if (ev.alpha == null || !state) return;
+  if (gyro.a0 == null) gyro.a0 = ev.alpha;              // 처음 바라본 방향 = 사자가 있는 방향
+  const d = THREE.MathUtils.degToRad;
+  _e.set(d(ev.beta), d(ev.alpha - gyro.a0), -d(ev.gamma), 'YXZ');
+  gyro.q.setFromEuler(_e).multiply(_q1).multiply(_q0.setFromAxisAngle(_z, -d(screen.orientation?.angle || 0)));
+  gyro.on = true;
+}
 
 let renderer, scene, camera, stream;
 let state = null;                       // 현재 조우 상태
@@ -31,6 +44,8 @@ function setup() {
   $('encounter').prepend(renderer.domElement);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(60, 1, 0.05, 50);
+  scene.add(camera);
+  addEventListener('deviceorientation', onOrient);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x6b5b3e, 2.4));
   const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(1.5, 3, 2); scene.add(sun);
   addEventListener('resize', resize);
@@ -72,7 +87,9 @@ function makeRings(color) {
 }
 
 export async function startEncounter({ rarity, onDone }) {
+  try { DeviceOrientationEvent?.requestPermission?.().catch(() => {}); } catch {}   // 아이폰용 권한
   setup(); resize();
+  gyro.on = false; gyro.a0 = null; camera.quaternion.identity();
   const r = RARITY[rarity];
   $('encounter').hidden = false;
   document.body.classList.add('in-encounter');
@@ -94,7 +111,7 @@ export async function startEncounter({ rarity, onDone }) {
   lion.scale.setScalar(0);
   scene.add(lion);
   const rings = makeRings(r.color); scene.add(rings.target, rings.inner);
-  const ball = makeBall(); ball.position.copy(BALL_REST); scene.add(ball);
+  const ball = makeBall(); ball.position.copy(BALL_REST); camera.add(ball);
 
   state = { rarity, r, lion, rings, ball, balls: BALLS, busy: true, drag: null, onDone,
             moveTo: 0, nextMove: performance.now() + 2500, ringScale: 1, t0: performance.now() };
@@ -133,6 +150,16 @@ function loop(now) {
   rings.target.scale.setScalar(R);
   rings.inner.scale.setScalar(R * s.ringScale);
   rings.target.visible = rings.inner.visible = !s.captured;
+  rings.target.lookAt(camera.position); rings.inner.quaternion.copy(rings.target.quaternion);
+
+  if (gyro.on) camera.quaternion.slerp(gyro.q, 0.3);
+  // 사자가 화면 밖이면 찾는 방향 안내
+  if (!s.captured && !s.flying) {
+    const p = new THREE.Vector3(lion.position.x, cy, LION_Z).project(camera);
+    const off = p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
+    const msg = off ? (p.z > 1 ? '뒤를 돌아 사자를 찾아보세요' : p.x < 0 ? '← 왼쪽으로 돌려 사자를 찾아보세요' : '오른쪽으로 돌려 사자를 찾아보세요 →') : '';
+    if (off !== s.off) { s.off = off; hint(off ? msg : '한양볼을 위로 밀어서 던지세요'); }
+  }
 
   if (!s.drag && !s.flying && !s.captured) {
     s.ball.position.y = BALL_REST.y + Math.sin(t * 3) * 0.01;
@@ -142,13 +169,12 @@ function loop(now) {
 }
 
 // ---------------- 던지기 입력 ----------------
-function screenToBallPlane(x, y) {
-  const v = new THREE.Vector3((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1, 0.5).unproject(camera);
-  const dir = v.sub(camera.position).normalize();
-  return camera.position.clone().add(dir.multiplyScalar(BALL_REST.z / dir.z));
+function screenToBallPlane(x, y) {               // 화면 좌표 → 카메라 기준 공 위치
+  const h = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * -BALL_REST.z;
+  return new THREE.Vector3(((x / innerWidth) * 2 - 1) * h * camera.aspect, (-(y / innerHeight) * 2 + 1) * h, BALL_REST.z);
 }
 function onDown(e) {
-  const s = state; if (!s || s.busy || s.flying || s.captured || s.balls <= 0) return;
+  const s = state; if (!s || s.busy || s.flying || s.captured || s.balls <= 0 || s.off) return;
   s.drag = { pts: [{ x: e.clientX, y: e.clientY, t: performance.now() }] };
   e.target.setPointerCapture?.(e.pointerId);
 }
@@ -178,15 +204,22 @@ function onUp(e) {
 function throwBall(power, vx, releaseX) {
   const s = state; s.flying = true; s.balls--; updateBalls(); hint('');
   const ring = s.ringScale;
-  const aimX = (releaseX - 0.5) * 1.6 + vx * 0.45;
   const cy = GROUND_Y + s.lion.userData.height * 0.85 * 0.5;
+  const C = new THREE.Vector3(s.lion.position.x, cy, LION_Z);
+  const p = C.clone().project(camera);                 // 사자가 화면 어디에 보이는지
+  const aim = (releaseX * 2 - 1) + vx * 0.35;          // 던진 방향(화면 기준)
+  const dist = C.length();
+  const ray = new THREE.Vector3(aim, Math.max(-0.9, Math.min(0.9, p.z < 1 ? p.y : 0)), 0.5)
+    .unproject(camera).normalize();
   let end, outcome;
-  if (power < 1.6) { outcome = 'short'; end = new THREE.Vector3(aimX * 0.6, GROUND_Y, LION_Z * 0.55); }
-  else if (power > 5.5) { outcome = 'long'; end = new THREE.Vector3(aimX * 1.3, cy + 0.9, LION_Z - 2); }
+  if (power < 1.6) { outcome = 'short'; end = ray.clone().multiplyScalar(dist * 0.55); end.y = GROUND_Y; }
+  else if (power > 5.5) { outcome = 'long'; end = ray.clone().multiplyScalar(dist * 1.6); end.y += 0.9; }
   else {
-    end = new THREE.Vector3(aimX, cy, LION_Z + 0.35);
-    outcome = Math.abs(aimX - s.lion.position.x) < 0.5 ? 'hit' : 'miss';
+    const visible = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    outcome = visible && Math.abs(aim - p.x) < 0.3 ? 'hit' : 'miss';
+    end = outcome === 'hit' ? C.clone().add(new THREE.Vector3(0, 0, 0.35)) : ray.clone().multiplyScalar(dist);
   }
+  scene.attach(s.ball);                                // 카메라에서 떼어 공간으로 던짐
   const start = s.ball.position.clone();
   const mid = start.clone().lerp(end, 0.5); mid.y += 1.1;
   buzz(20);
@@ -209,6 +242,7 @@ function resetBall() {
   s.flying = false;
   s.ball.rotation.set(0, 0, 0);
   if (s.balls <= 0) return flee('한양볼을 다 썼어요');
+  camera.add(s.ball); s.ball.rotation.set(0, 0, 0);
   s.ball.position.set(BALL_REST.x, BALL_REST.y - 0.4, BALL_REST.z);
   tween(250, (p) => { s.ball.position.y = BALL_REST.y - 0.4 + 0.4 * ease(p); });
   hint('다시 던져보세요');
@@ -248,7 +282,7 @@ function capture(ring) {
   }
   function breakOut() {
     hint(''); feedback('빠져나왔어요'); buzz(120);
-    ball.position.copy(BALL_REST); ball.visible = false;
+    camera.add(ball); ball.position.copy(BALL_REST); ball.visible = false;
     lion.visible = true;
     tween(300, (p) => lion.scale.setScalar(sc * ease(p)), () => {
       ball.visible = true; s.captured = false; s.flying = true;
@@ -272,7 +306,7 @@ function finish(result) {
   const s = state; if (!s) return;
   state = null; tweens.length = 0;
   renderer.setAnimationLoop(null);
-  scene.remove(s.lion, s.ball, s.rings.target, s.rings.inner);
+  scene.remove(s.lion, s.rings.target, s.rings.inner); s.ball.removeFromParent();
   stream?.getTracks().forEach((tr) => tr.stop()); stream = null;
   $('encVideo').srcObject = null;
   $('encounter').hidden = true;

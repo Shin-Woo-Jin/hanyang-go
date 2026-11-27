@@ -60,9 +60,9 @@ function lionIconHtml(rarity) {
 
 function initMap() {
   map = L.map('map', { zoomControl: false, attributionControl: true }).setView(HANYANG, 18);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    maxZoom: 20, subdomains: 'abcd',
-    attribution: '© OpenStreetMap contributors © CARTO',
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap contributors',
   }).addTo(map);
   accCircle = L.circle(HANYANG, { radius: 0, color: '#0e4a84', weight: 1, fillOpacity: 0.08 }).addTo(map);
   playerMarker = L.marker(HANYANG, {

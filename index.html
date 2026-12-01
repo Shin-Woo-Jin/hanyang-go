@@ -36,9 +36,9 @@
   /* ---------- 지도 ---------- */
   #map { position: fixed; inset: 0; background: #e8eef3; }
   .leaflet-control-attribution { font-size: 10px; }
-  .me { width: 28px; height: 28px; border-radius: 50%; background: var(--navy); border: 4px solid #fff;
-        box-shadow: 0 2px 8px rgba(0,0,0,.3); position: relative; }
-  .me span { position: absolute; inset: -14px; border-radius: 50%; border: 2px solid var(--navy); animation: ping 2.4s ease-out infinite; }
+  .me { width: 48px; height: 48px; position: relative; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
+  .me img { position: relative; width: 48px; height: 48px; object-fit: contain; display: block; }
+  .me span { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--navy); animation: ping 2.4s ease-out infinite; }
   @keyframes ping { from { transform: scale(.4); opacity: .9; } to { transform: scale(1.3); opacity: 0; } }
   .lion-pin { width: 54px; height: 54px; border-radius: 50%; background: #fff; border: 3px solid var(--c);
               box-shadow: 0 6px 14px rgba(0,0,0,.25); display: grid; place-items: center; overflow: hidden;

@@ -1,7 +1,6 @@
 // 한양 GO — 지도, 위치, 사자 출현, 알림, 도감
 import { startEncounter, leaveEncounter } from './catch.js';
 import { RARITY, loadMascot, hasMascotImage } from './lion.js';
-import HYNARI from './hynari.js';
 import { BUILDINGS, QUIZ, QUIZ_PTS, MECH, KIND, DEPTS, deptsOf, byId, pos, eventState } from './campus.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,7 +67,7 @@ function initMap() {
   }).addTo(map);
   accCircle = L.circle(HANYANG, { radius: 0, color: '#0e4a84', weight: 1, fillOpacity: 0.08 }).addTo(map);
   playerMarker = L.marker(HANYANG, {
-    icon: L.divIcon({ className: '', html: `<div class="me"><span></span><img src="${HYNARI}" alt=""></div>`, iconSize: [48, 48], iconAnchor: [24, 24] }),
+    icon: L.divIcon({ className: '', html: `<div class="me"><span></span><img src="icon.svg" alt=""></div>`, iconSize: [48, 48], iconAnchor: [24, 24] }),
     interactive: false, zIndexOffset: 1000,
   }).addTo(map);
   map.on('dragstart', () => { follow = false; $('btnRecenter').hidden = false; });

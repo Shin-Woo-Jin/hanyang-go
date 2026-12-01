@@ -68,7 +68,7 @@ function makeBall() {
   const bottom = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }));
   const band = new THREE.Mesh(new THREE.TorusGeometry(r * 1.005, r * 0.12, 8, 40),
-    new THREE.MeshStandardMaterial({ color: 0xffc53d, metalness: 0.4, roughness: 0.3 }));
+    new THREE.MeshStandardMaterial({ color: 0xdbe9f8, metalness: 0.4, roughness: 0.3 }));
   band.rotation.x = Math.PI / 2;
   const knob = new THREE.Mesh(new THREE.SphereGeometry(r * 0.28, 16, 12),
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));

@@ -86,7 +86,7 @@ function makeRings(color) {
   return { target, inner };
 }
 
-export async function startEncounter({ rarity, onDone }) {
+export async function startEncounter({ rarity, onDone, boost = 1 }) {
   try { DeviceOrientationEvent?.requestPermission?.().catch(() => {}); } catch {}   // 아이폰용 권한
   setup(); resize();
   gyro.on = false; gyro.a0 = null; camera.quaternion.identity();
@@ -96,7 +96,7 @@ export async function startEncounter({ rarity, onDone }) {
   $('encRarity').textContent = `${r.label} 사자`;
   $('encRarity').style.setProperty('--tag', r.color);
   feedback('');
-  hint('한양볼을 위로 밀어서 던지세요');
+  hint(boost > 1 ? '퀴즈 정답! 잡힐 확률이 올라갔어요 · 한양볼을 위로 밀어 던지세요' : '한양볼을 위로 밀어서 던지세요');
 
   // 카메라 (실패하면 잔디 배경)
   $('encounter').classList.remove('no-cam');
@@ -113,7 +113,7 @@ export async function startEncounter({ rarity, onDone }) {
   const rings = makeRings(r.color); scene.add(rings.target, rings.inner);
   const ball = makeBall(); ball.position.copy(BALL_REST); camera.add(ball);
 
-  state = { rarity, r, lion, rings, ball, balls: BALLS, busy: true, drag: null, onDone,
+  state = { rarity, r, lion, rings, ball, balls: BALLS, busy: true, drag: null, onDone, boost,
             moveTo: 0, nextMove: performance.now() + 2500, ringScale: 1, t0: performance.now() };
   updateBalls();
 
@@ -252,7 +252,7 @@ function resetBall() {
 function capture(ring) {
   const s = state;
   const grade = ring < 0.42 ? ['완벽해요', 1.8] : ring < 0.68 ? ['훌륭해요', 1.35] : ['좋아요', 1.0];
-  const chance = Math.min(0.95, s.r.catchRate * grade[1]);
+  const chance = Math.min(0.95, s.r.catchRate * grade[1] * (s.boost || 1));   // boost: 퀴즈 정답 보너스
   const success = Math.random() < chance;
   const shakes = success ? 3 : 1 + Math.floor(Math.random() * 3);
   s.captured = true; s.lastGrade = grade[0];

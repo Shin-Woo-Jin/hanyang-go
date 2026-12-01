@@ -1,6 +1,7 @@
 // 한양 GO — 지도, 위치, 사자 출현, 알림, 도감
 import { startEncounter, leaveEncounter } from './catch.js';
 import { RARITY, loadMascot, hasMascotImage } from './lion.js';
+import { BUILDINGS, QUIZ, QUIZ_PTS, KIND, DEPTS, deptsOf, byId, pos, eventState } from './campus.js';
 
 const $ = (id) => document.getElementById(id);
 const HANYANG = [37.5571, 127.0453];
@@ -18,8 +19,8 @@ const store = {
   load() { try { return JSON.parse(localStorage.getItem('hygo') || '{}'); } catch { return {}; } },
   save(d) { try { localStorage.setItem('hygo', JSON.stringify(d)); } catch {} },
 };
-const dex = Object.assign({ normal: 0, rare: 0, legendary: 0, log: [] }, store.load());
-const score = () => dex.normal * 1 + dex.rare * 5 + dex.legendary * 20;
+const dex = Object.assign({ normal: 0, rare: 0, legendary: 0, bonus: 0, log: [], quizDone: [], visited: [] }, store.load());
+const score = () => dex.normal * 1 + dex.rare * 5 + dex.legendary * 20 + dex.bonus;
 function renderHud() {
   $('hudCount').textContent = dex.normal + dex.rare + dex.legendary;
   $('hudScore').textContent = score();
@@ -80,6 +81,7 @@ function setPlayer(lat, lng, acc = 0) {
   if (follow) map.panTo([lat, lng], { animate: true });
   $('gpsChip').textContent = mode === 'demo' ? '사자가 나타나면 눌러서 잡으세요' : `GPS ±${Math.round(acc)}m`;
   renderNearby();
+  checkBuildings();
 }
 
 // 데모 모드: 지도를 누르면 그 위치로 걸어감
@@ -170,8 +172,18 @@ function openLion(id) {
     return toast(`${Math.round(d)}m 떨어져 있어요 · ${CATCH_RANGE}m 안으로 가까이 가세요`);
   }
   $('alert').hidden = true;
+  if (l.rarity === 'normal') return runEncounter(l, id, 1);
+  // 희귀·전설 사자: 퀴즈를 맞히면 잡힐 확률이 2배
+  const q = pickQuiz();
+  askQuiz(q, { tag: `${RARITY[l.rarity].label} 사자의 퀴즈 · 맞히면 잡힐 확률 2배`, skip: '그냥 도전' }, (ok) => {
+    if (ok) toast('정답! 잡힐 확률이 2배가 됐어요');
+    runEncounter(l, id, ok ? 2 : 1);
+  });
+}
+
+function runEncounter(l, id, boost) {
   startEncounter({
-    rarity: l.rarity,
+    rarity: l.rarity, boost,
     onDone: (result, info) => {
       if (result === 'caught') {
         dex[l.rarity]++; dex.log.unshift({ r: l.rarity, t: Date.now() }); dex.log = dex.log.slice(0, 30);
@@ -210,10 +222,11 @@ function toast(t) {
 
 // ---------------- 시작 ----------------
 async function begin(m) {
+  if (!eventState().open) return toast(eventState().note);
   mode = m;
   document.body.dataset.screen = 'map';
   map.invalidateSize();
-  renderHud(); renderNearby();
+  renderHud(); renderNearby(); showBuildingPins(true);
   try { swReg = await navigator.serviceWorker?.register('sw.js'); } catch {}
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
   nextSpawn = Date.now() + (m === 'demo' ? 3000 : 6000);
@@ -244,6 +257,164 @@ navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.openLi
   $('dexClose').onclick = () => { $('dex').hidden = true; };
   $('resClose').onclick = () => { $('result').hidden = true; };
   $('encExit').onclick = () => leaveEncounter();
+  initCampus();
   const q = new URLSearchParams(location.search).get('lion');   // 알림 클릭으로 열린 경우
   if (q) history.replaceState(null, '', location.pathname);
 })();
+
+
+// ======================================================================
+// 캠퍼스 안내 · 퀴즈 · 가이드
+// ======================================================================
+const EDIT = new URLSearchParams(location.search).get('edit') === '1';
+const pins = new Map();
+const shown = new Map();            // 건물 id → 마지막으로 안내 띄운 시각
+let peekId = null;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function buildPins() {
+  for (const b of BUILDINGS) {
+    const m = L.marker(pos(b), {
+      icon: L.divIcon({ className: '', html: `<div class="bpin">${esc(b.short)}</div>`, iconSize: null, iconAnchor: [20, 10] }),
+      draggable: EDIT, zIndexOffset: -100, keyboard: true, title: b.name,
+    });
+    m.on('click', () => { if (!EDIT) openBuilding(b.id); });
+    m.on('dragend', () => {
+      const ll = m.getLatLng(), fix = JSON.parse(localStorage.getItem('hygo-fix') || '{}');
+      fix[b.id] = [+ll.lat.toFixed(6), +ll.lng.toFixed(6)];
+      localStorage.setItem('hygo-fix', JSON.stringify(fix));
+    });
+    pins.set(b.id, m);
+  }
+}
+function showBuildingPins(on) {
+  if (!pins.size) buildPins();
+  for (const m of pins.values()) on ? m.addTo(map) : map.removeLayer(m);
+}
+
+// 걷다가 건물 가까이 가면 안내 카드
+function checkBuildings() {
+  if (!mode || document.body.classList.contains('in-encounter') || !$('quiz').hidden || !$('bld').hidden) return;
+  const now = Date.now();
+  let best = null;
+  for (const b of BUILDINGS) {
+    const [la, ln] = pos(b), d = dist(player, { lat: la, lng: ln });
+    if (d <= b.r && (!best || d < best.d)) best = { b, d };
+  }
+  if (!best || best.b.id === peekId) return;
+  if (now - (shown.get(best.b.id) || 0) < 10 * 60 * 1000) return;
+  shown.set(best.b.id, now);
+  showPeek(best.b);
+}
+function showPeek(b) {
+  peekId = b.id;
+  if (!dex.visited.includes(b.id)) { dex.visited.push(b.id); store.save(dex); }
+  $('peekName').textContent = b.name;
+  $('peekText').textContent = b.blurb;
+  const q = QUIZ.find((x) => x.b === b.id && !dex.quizDone.includes(x.id));
+  $('peekQuiz').hidden = !q;
+  $('peek').hidden = false;
+  navigator.vibrate?.(80);
+}
+const closePeek = () => { $('peek').hidden = true; peekId = null; };
+
+// ---------------- 퀴즈 ----------------
+function pickQuiz(bid) {
+  const pool = QUIZ.filter((q) => (bid ? q.b === bid : true));
+  const fresh = pool.filter((q) => !dex.quizDone.includes(q.id));
+  const from = fresh.length ? fresh : pool;
+  return from[Math.floor(Math.random() * from.length)];
+}
+let quizCb = null;
+function askQuiz(q, { tag, skip = '건너뛰기', award = false }, cb) {
+  quizCb = cb;
+  $('qTag').textContent = tag;
+  $('qText').textContent = q.q;
+  $('qWhy').hidden = true; $('qNext').hidden = true; $('qSkip').hidden = false; $('qSkip').textContent = skip;
+  $('qOpts').innerHTML = q.o.map((t, i) => `<button class="qo" data-i="${i}">${esc(t)}</button>`).join('');
+  $('qOpts').onclick = (e) => {
+    const bt = e.target.closest('.qo'); if (!bt || $('qWhy').hidden === false) return;
+    const i = +bt.dataset.i, ok = i === q.a;
+    [...$('qOpts').children].forEach((c, k) => { c.classList.toggle('ok', k === q.a); if (k === i && !ok) c.classList.add('no'); });
+    let first = false;
+    if (ok && !dex.quizDone.includes(q.id)) { dex.quizDone.push(q.id); first = true; if (award) dex.bonus += QUIZ_PTS; store.save(dex); renderHud(); }
+    $('qWhy').textContent = (ok ? (first && award ? `정답! +${QUIZ_PTS}점 · ` : '정답! ') : '아쉬워요. ') + q.why;
+    $('qWhy').hidden = false; $('qSkip').hidden = true; $('qNext').hidden = false;
+    $('qNext').onclick = () => finishQuiz(ok);
+  };
+  $('qSkip').onclick = () => finishQuiz(false);
+  $('quiz').hidden = false;
+}
+function finishQuiz(ok) { $('quiz').hidden = true; const cb = quizCb; quizCb = null; cb?.(ok); }
+
+// ---------------- 건물 상세 (가이드 / 안내 카드 공용) ----------------
+let bldId = null;
+function openBuilding(id) {
+  const b = byId(id); if (!b) return;
+  bldId = id; closePeek();
+  $('bName').textContent = `${b.id.match(/^\d/) ? b.id + '. ' : ''}${b.name}`;
+  $('bBlurb').textContent = b.blurb;
+  const ds = deptsOf(id);
+  let h = '';
+  if (b.college || ds.length) {
+    h += '<p class="bsec">수업 듣는 학과</p><ul class="fac">' +
+      (ds.length ? ds.map((d) => `<li>${esc(d.n)}${d.v ? '' : '<small>※ 학과 사무실 위치는 한 번 더 확인해 주세요</small>'}</li>`).join('') : `<li>${esc(b.college)}</li>`) + '</ul>';
+  }
+  h += '<p class="bsec">안에 있는 시설</p>';
+  h += b.fac.length ? '<ul class="fac">' + b.fac.map((f) => `<li><b>${esc(f.n)}</b> · ${esc(KIND[f.k] || '')}${f.f ? ' · ' + esc(f.f) : ''}${f.how ? `<small>${esc(f.how)}</small>` : ''}</li>`).join('') + '</ul>'
+    : '<p class="gnote">정리된 시설 정보가 아직 없어요.</p>';
+  if (b.tips.length) h += '<p class="bsec">알아두면 좋은 팁</p><ul class="fac">' + b.tips.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>';
+  $('bBody').innerHTML = h;
+  $('bld').hidden = false;
+}
+
+// ---------------- 새내기 가이드 ----------------
+let gKind = '', gQuery = '';
+function renderGuide() {
+  const kinds = Object.entries(KIND);
+  $('gKinds').innerHTML = [['', '전체'], ...kinds].map(([k, n]) => `<button data-k="${k}" class="${gKind === k ? 'on' : ''}">${n}</button>`).join('');
+  const q = gQuery.trim().toLowerCase();
+  const list = BUILDINGS.filter((b) => {
+    if (gKind && !b.fac.some((f) => f.k === gKind)) return false;
+    if (!q) return true;
+    const hay = [b.name, b.short, b.college, b.blurb, ...deptsOf(b.id).map((d) => d.n), ...b.fac.map((f) => f.n + ' ' + (KIND[f.k] || ''))].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+  $('gList').innerHTML = list.length ? list.map((b) => {
+    const sub = [deptsOf(b.id)[0]?.n || b.college, [...new Set(b.fac.map((f) => KIND[f.k]))].join('·')].filter(Boolean).join(' · ');
+    return `<button class="gb" data-id="${b.id}"><b>${esc(b.name)}</b><small>${esc(sub || b.blurb)}</small></button>`;
+  }).join('') : '<p class="gnote">찾는 결과가 없어요. 다른 말로 검색해 보세요.</p>';
+}
+
+function initCampus() {
+  const ev = eventState();
+  $('evNote').textContent = ev.note;
+  $('evNote').classList.toggle('open', ev.open);
+  if (!ev.open) { $('btnStart').hidden = true; $('btnDemo').hidden = true; $('btnGuide').classList.replace('btn-sub', 'btn-main'); }
+  $('btnGuide').onclick = () => { renderGuide(); $('guide').hidden = false; };
+  $('gClose').onclick = () => { $('guide').hidden = true; };
+  $('gSearch').oninput = (e) => { gQuery = e.target.value; renderGuide(); };
+  $('gKinds').onclick = (e) => { const b = e.target.closest('button'); if (b) { gKind = b.dataset.k; renderGuide(); } };
+  $('gList').onclick = (e) => { const b = e.target.closest('.gb'); if (b) openBuilding(b.dataset.id); };
+  $('bClose').onclick = () => { $('bld').hidden = true; };
+  $('bMap').onclick = () => {                      // 가이드 → 지도에서 건물 위치 보기
+    const b = byId(bldId); $('bld').hidden = true; $('guide').hidden = true;
+    if (document.body.dataset.screen !== 'map') { document.body.dataset.screen = 'gmap'; $('gmapBar').hidden = false; map.invalidateSize(); showBuildingPins(true); }
+    follow = false; map.flyTo(pos(b), 19);
+  };
+  $('gmapBack').onclick = () => { document.body.dataset.screen = 'start'; $('gmapBar').hidden = true; $('guide').hidden = false; };
+  $('peekMore').onclick = () => openBuilding(peekId);
+  $('peekClose').onclick = closePeek;
+  $('peekQuiz').onclick = () => {
+    const b = byId(peekId), q = QUIZ.find((x) => x.b === peekId && !dex.quizDone.includes(x.id)); closePeek();
+    if (q) askQuiz(q, { tag: `${b.short} 퀴즈 · 처음 맞히면 +${QUIZ_PTS}점`, award: true });
+  };
+  if (EDIT) {
+    document.body.insertAdjacentHTML('beforeend', '<button id="editBar">건물 핀을 끌어 위치 고치기 · 눌러서 좌표 복사</button>');
+    $('editBar').onclick = async () => {
+      const out = {}; for (const b of BUILDINGS) { const ll = pins.get(b.id)?.getLatLng(); if (ll) out[b.id] = [+ll.lat.toFixed(6), +ll.lng.toFixed(6)]; }
+      try { await navigator.clipboard.writeText(JSON.stringify(out)); toast('좌표를 복사했어요'); } catch { prompt('복사하세요', JSON.stringify(out)); }
+    };
+    if (ev.open) {} else { document.body.dataset.screen = 'gmap'; $('gmapBar').hidden = true; showBuildingPins(true); }
+  }
+}

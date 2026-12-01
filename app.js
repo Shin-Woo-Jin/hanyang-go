@@ -1,7 +1,7 @@
 // 한양 GO — 지도, 위치, 사자 출현, 알림, 도감
 import { startEncounter, leaveEncounter } from './catch.js';
 import { RARITY, loadMascot, hasMascotImage } from './lion.js';
-import { BUILDINGS, QUIZ, QUIZ_PTS, KIND, DEPTS, deptsOf, byId, pos, eventState } from './campus.js';
+import { BUILDINGS, QUIZ, QUIZ_PTS, MECH, KIND, DEPTS, deptsOf, byId, pos, eventState } from './campus.js';
 
 const $ = (id) => document.getElementById(id);
 const HANYANG = [37.5571, 127.0453];
@@ -380,10 +380,11 @@ function renderGuide() {
     const hay = [b.name, b.short, b.college, b.blurb, ...deptsOf(b.id).map((d) => d.n), ...b.fac.map((f) => f.n + ' ' + (KIND[f.k] || ''))].join(' ').toLowerCase();
     return hay.includes(q);
   });
-  $('gList').innerHTML = list.length ? list.map((b) => {
+  const mech = (!q && !gKind) ? `<p class="gnote"><b>🛠 기계공학부 새내기 코스</b> (자주 가는 순서)</p>` + MECH.map((m, i) => { const b = byId(m.b); return b ? `<button class="gb" data-id="${b.id}"><b>${i + 1}. ${esc(b.short)}</b><small>${esc(m.why)}</small></button>` : ''; }).join('') + `<p class="gnote"><b>전체 건물</b></p>` : '';
+  $('gList').innerHTML = mech + (list.length ? list.map((b) => {
     const sub = [deptsOf(b.id)[0]?.n || b.college, [...new Set(b.fac.map((f) => KIND[f.k]))].join('·')].filter(Boolean).join(' · ');
     return `<button class="gb" data-id="${b.id}"><b>${esc(b.name)}</b><small>${esc(sub || b.blurb)}</small></button>`;
-  }).join('') : '<p class="gnote">찾는 결과가 없어요. 다른 말로 검색해 보세요.</p>';
+  }).join('') : '<p class="gnote">찾는 결과가 없어요. 다른 말로 검색해 보세요.</p>');
 }
 
 function initCampus() {

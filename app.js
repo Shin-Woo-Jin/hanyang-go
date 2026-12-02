@@ -100,9 +100,10 @@ function walkTo(lat, lng) {
 }
 
 // ---------------- 사자 출현 ----------------
+const SHOT = new URLSearchParams(location.search).get('shot') === '1';   // 캡처용: 주소 끝에 ?shot=1
 function rollRarity() {
   const x = Math.random();
-  return x < 0.06 ? 'legendary' : x < 0.3 ? 'rare' : 'normal';
+  return SHOT ? (x < 0.5 ? 'legendary' : x < 0.9 ? 'rare' : 'normal') : (x < 0.06 ? 'legendary' : x < 0.3 ? 'rare' : 'normal');
 }
 function spawnLion() {
   const rarity = rollRarity();
@@ -147,7 +148,7 @@ setInterval(() => {
   for (const l of lions.values()) if (now > l.expires) removeLion(l.id);
   if (lions.size < MAX_LIONS && now > nextSpawn) {
     spawnLion();
-    nextSpawn = now + (mode === 'demo' ? 8000 + Math.random() * 10000 : 20000 + Math.random() * 25000);
+    nextSpawn = now + (SHOT ? 3000 + Math.random() * 3000 : mode === 'demo' ? 8000 + Math.random() * 10000 : 20000 + Math.random() * 25000);
   }
 }, 2000);
 

@@ -28,7 +28,7 @@ export function eventState() {
   const q = new URLSearchParams(location.search).get('event');   // 테스트용: ?event=on / ?event=off
   if (q === 'on') return { open: true, note: '테스트 모드로 게임이 열려 있어요' };
   if (q === 'off') return { open: false, note: '테스트 모드로 게임이 닫혀 있어요' };
-  if (!EVENT.start || !EVENT.end) return { open: true, note: `${EVENT.name} 일정 미정 · 체험판으로 게임이 열려 있어요` };   // 날짜 확정 전까지 임시로 열어둠
+  if (!EVENT.start || !EVENT.end) return { open: true, note: `${EVENT.name} 기간 · 게임 진행 중` };   // 날짜 확정 전까지 임시로 열어둠
   const t0 = new Date(`${EVENT.start}T00:00:00+09:00`), t1 = new Date(`${EVENT.end}T23:59:59+09:00`), now = new Date();
   const range = `${EVENT.start.slice(5).replace('-', '/')} ~ ${EVENT.end.slice(5).replace('-', '/')}`;
   if (now < t0) return { open: false, note: `${EVENT.name} 기간(${range})에 게임이 열려요` };

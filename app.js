@@ -237,7 +237,7 @@ async function begin(m) {
     (p) => setPlayer(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
     (err) => {
       if (err.code === 1 && mode === 'gps') {      // 위치 권한 거부 → 데모 모드
-        toast('위치 권한이 꺼져 있어서 데모 모드로 바꿀게요');
+        toast('위치 권한이 꺼져 있어서 위치 없이 둘러보기로 바꿀게요');
         mode = 'demo'; setPlayer(HANYANG[0], HANYANG[1]);
       } else if (!player.ok) $('gpsChip').textContent = 'GPS 신호 찾는 중… 창가나 밖으로 나가보세요';
     },
